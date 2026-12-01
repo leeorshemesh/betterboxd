@@ -10,3 +10,7 @@ export class HttpError extends Error {
 export function nowPlusDays(days: number): string {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 }
+
+export function nowPlusHours(hours: number): string {
+  return new Date(Date.now() + hours * 60 * 60 * 1000).toISOString();
+}

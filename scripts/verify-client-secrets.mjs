@@ -11,6 +11,7 @@ const publicDir = join(root, 'server', 'public');
 const forbidden = [
   { label: 'EXPO_PUBLIC_TMDB_API_KEY', re: /EXPO_PUBLIC_TMDB_API_KEY/ },
   { label: 'EXPO_PUBLIC_SPOTIFY_CLIENT_SECRET', re: /EXPO_PUBLIC_SPOTIFY_CLIENT_SECRET/ },
+  { label: 'RESEND_API_KEY', re: /RESEND_API_KEY\s*[:=]\s*['"]?re_/ },
   { label: 'api.themoviedb.org', re: /api\.themoviedb\.org/ },
   { label: 'accounts.spotify.com/api/token', re: /accounts\.spotify\.com\/api\/token/ },
 ];

@@ -26,6 +26,19 @@ export function formatDateYear(iso: string): string {
   });
 }
 
+/** Comment timestamp: time first, then date (e.g. "3:42 PM · Nov 18, 2024"). */
+export function formatCommentWhen(iso: string, withYear = true): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const date = d.toLocaleDateString(
+    undefined,
+    withYear
+      ? { month: 'short', day: 'numeric', year: 'numeric' }
+      : { month: 'short', day: 'numeric' },
+  );
+  return `${time} · ${date}`;
+}
+
 export function formatRating(rating: number): string {
   return rating % 1 === 0 ? String(rating) : rating.toFixed(1);
 }

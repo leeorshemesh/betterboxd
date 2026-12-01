@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import { typography } from '@/constants/theme';
@@ -12,6 +13,14 @@ interface AvatarProps {
 
 export function Avatar({ user, size = 40, style }: AvatarProps) {
   const uri = resolveMediaUrl(user.avatarUrl);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
+
+  const showImage = Boolean(uri) && !failed;
+
   return (
     <View
       style={[
@@ -25,12 +34,13 @@ export function Avatar({ user, size = 40, style }: AvatarProps) {
         style,
       ]}
     >
-      {uri ? (
+      {showImage ? (
         <Image
           key={uri}
-          source={{ uri }}
+          source={{ uri: uri! }}
           style={{ width: size, height: size, borderRadius: size / 2 }}
           accessibilityIgnoresInvertColors
+          onError={() => setFailed(true)}
         />
       ) : (
         <Text style={[styles.initials, { fontSize: size * 0.32 }]}>{user.avatarInitials}</Text>

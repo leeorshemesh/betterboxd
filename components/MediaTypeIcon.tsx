@@ -18,7 +18,7 @@ interface MediaTypeIconProps {
  */
 export function MediaTypeIcon({ type, size = 18, color }: MediaTypeIconProps) {
   const label =
-    type === 'mixed' ? 'Mixed' : (MEDIA_TYPE_LABELS[type] ?? type);
+    type === 'mixed' ? 'All time' : (MEDIA_TYPE_LABELS[type] ?? type);
 
   if (type === 'movie') {
     return (
@@ -53,6 +53,6 @@ export function MediaTypeIcon({ type, size = 18, color }: MediaTypeIconProps) {
 }
 
 export function labelForMediaFilter(value: FeedFilter | TopFiveMode): string {
-  if (value === 'mixed') return 'Mixed';
+  if (value === 'mixed') return 'All time';
   return MEDIA_TYPE_LABELS[value] ?? value;
 }

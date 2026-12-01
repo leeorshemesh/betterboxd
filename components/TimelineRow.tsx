@@ -1,5 +1,6 @@
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Link, type Href } from 'expo-router';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { MediaArt } from '@/components/MediaArt';
 import { StarRating } from '@/components/StarRating';
@@ -65,11 +66,15 @@ export function TimelineRow({ entry, review, isFirst, isLast, onDelete }: Timeli
               {target ? <Text style={styles.target}>{target}</Text> : null}
               {rating != null ? <StarRating value={rating} size={14} /> : null}
               {review ? (
-                <Text style={styles.interactions}>
-                  {review.interactionCount} interaction{review.interactionCount === 1 ? '' : 's'}
-                </Text>
+                <View
+                  style={styles.commentMeta}
+                  accessibilityLabel={`${review.interactionCount} comment${review.interactionCount === 1 ? '' : 's'}`}
+                >
+                  <Ionicons name="chatbubble-outline" size={12} color={colors.textMuted} />
+                  <Text style={styles.commentCount}>{review.interactionCount}</Text>
+                </View>
               ) : (
-                <Text style={styles.interactions}>Logged</Text>
+                <Text style={styles.commentCount}>Logged</Text>
               )}
             </View>
           </View>
@@ -151,7 +156,12 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textTransform: 'capitalize',
   },
-  interactions: {
+  commentMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  commentCount: {
     ...typography.caption,
     color: colors.textMuted,
   },

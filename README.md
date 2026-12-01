@@ -48,6 +48,8 @@ Copy [`server/.env.example`](server/.env.example) → `server/.env`:
 | `ENABLE_SEED` | `true` locally for demo users; `false` in production |
 | `PORT` | Default `8787` |
 | `BETTERBOXD_DB_PATH` | Optional absolute SQLite path (default `server/data/betterboxd.sqlite`) |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Password-reset emails ([Resend](https://resend.com)); without a key, local/dev logs/`devResetUrl` |
+| `APP_ORIGIN` | Public web origin for reset links (defaults to first `CORS_ORIGIN`) |
 
 Books use Open Library (no key). Without TMDB/Spotify keys the API falls back to the mock catalog.
 
@@ -92,6 +94,9 @@ Config in the repo: [`railway.toml`](railway.toml) (build/start) and [`nixpacks.
 | `ENABLE_SEED` | `false` |
 | `NODE_ENV` | `production` (Nixpacks sets this) |
 | `PORT` | Railway injects this — do not hardcode |
+| `RESEND_API_KEY` | For “Forgot password” emails |
+| `EMAIL_FROM` | Verified Resend sender, e.g. `Betterboxd <noreply@yourdomain.com>` |
+| `APP_ORIGIN` | Same as your public site URL (used in reset links) |
 
 Do **not** set `EXPO_PUBLIC_TMDB_*` or `EXPO_PUBLIC_SPOTIFY_*`. The web export uses same-origin API (`EXPO_PUBLIC_API_URL` empty during `build:showcase`).
 

@@ -254,6 +254,38 @@ export function deleteSession(token: string): void {
   run(`DELETE FROM sessions WHERE token_hash = ?`, [hashToken(token)]);
 }
 
+export function deleteSessionsForUser(userId: string): void {
+  run(`DELETE FROM sessions WHERE user_id = ?`, [userId]);
+}
+
+export function setPasswordHash(userId: string, passwordHash: string): void {
+  run(`UPDATE users SET password_hash = ? WHERE id = ?`, [passwordHash, userId]);
+}
+
+/** Create a one-time password reset token (raw token returned once; only hash stored). */
+export function createPasswordResetToken(userId: string, rawToken: string, expiresAt: string): void {
+  run(`DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL`, [userId]);
+  run(
+    `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at, used_at)
+     VALUES (?, ?, ?, ?, ?, NULL)`,
+    [randomUUID(), userId, hashToken(rawToken), expiresAt, nowIso()],
+  );
+}
+
+export function consumePasswordResetToken(rawToken: string): string {
+  const tokenHash = hashToken(rawToken);
+  const row = get<{ id: string; user_id: string; expires_at: string; used_at: string | null }>(
+    `SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?`,
+    [tokenHash],
+  );
+  if (!row || row.used_at) throw new HttpError(400, 'Reset link is invalid or already used');
+  if (row.expires_at <= nowIso()) {
+    throw new HttpError(400, 'Reset link has expired. Request a new one.');
+  }
+  run(`UPDATE password_reset_tokens SET used_at = ? WHERE id = ?`, [nowIso(), row.id]);
+  return row.user_id;
+}
+
 export interface FriendRequestJson {
   id: string;
   user: PublicUser;

@@ -85,7 +85,7 @@ export default function ListsScreen() {
 
   const items = useMemo(() => {
     if (!selected) return [];
-    return selected.mediaIds.map((id) => {
+    return (selected.mediaIds ?? []).map((id) => {
       const sync = getMediaSync(id) ?? resolved[id] ?? null;
       return { id, media: sync };
     });
@@ -98,7 +98,7 @@ export default function ListsScreen() {
 
   useEffect(() => {
     if (!selected) return;
-    for (const id of selected.mediaIds) {
+    for (const id of selected.mediaIds ?? []) {
       if (getMediaSync(id) || resolved[id] !== undefined) continue;
       void mediaService.getById(id).then((media) => {
         setResolved((prev) => ({ ...prev, [id]: media }));

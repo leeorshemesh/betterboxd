@@ -1,6 +1,7 @@
-import { Link, type Href } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { Link, usePreventRemove, type Href } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Modal,
   Pressable,
   ScrollView,
   Switch,
@@ -9,8 +10,15 @@ import {
   View,
 } from 'react-native';
 
-import { AvatarPicker } from '@/components/AvatarPicker';
-import { THEME_PRESETS, radii, spacing, typography, MEDIA_TYPE_LABELS } from '@/constants/theme';
+import { AvatarPicker, type AvatarEditState } from '@/components/AvatarPicker';
+import {
+  THEME_PRESETS,
+  radii,
+  spacing,
+  typography,
+  MEDIA_TYPE_LABELS,
+  type ThemePresetId,
+} from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
 import { useAuth } from '@/context/Auth';
 import { useTheme } from '@/context/Theme';
@@ -21,7 +29,6 @@ import {
   updatePreferences,
   type AppPreferences,
 } from '@/services/preferences';
-import type { ThemePresetId } from '@/constants/theme';
 import type { FeedFilter, MediaType } from '@/types';
 
 const FEED_FILTERS: FeedFilter[] = ['all', 'movie', 'show', 'book', 'music'];
@@ -29,7 +36,7 @@ const ADD_TYPES: MediaType[] = ['movie', 'show', 'book', 'music'];
 
 export default function SettingsScreen() {
   const { signOut } = useAuth();
-  const { currentUser, updateProfile } = useAppState();
+  const { currentUser, updateProfile, uploadAvatar, removeAvatar } = useAppState();
   const { preset, setPreset, colors } = useTheme();
   const styles = useThemedStyles(
     useCallback(
@@ -69,10 +76,12 @@ export default function SettingsScreen() {
           flexDirection: 'row' as const,
           alignItems: 'center' as const,
           gap: spacing.md,
+          marginTop: spacing.lg,
         },
         privacyTitle: { ...typography.headline, color: c.text, fontSize: 15 },
         privacyHint: { ...typography.caption, color: c.textMuted, marginTop: 4 },
         message: { ...typography.body, color: c.teal, marginTop: spacing.md },
+        messageError: { ...typography.body, color: c.coral, marginTop: spacing.md },
         save: {
           marginTop: spacing.lg,
           backgroundColor: c.accent,
@@ -80,8 +89,17 @@ export default function SettingsScreen() {
           paddingVertical: 14,
           alignItems: 'center' as const,
         },
-        saveDisabled: { opacity: 0.5 },
+        saveIdle: {
+          marginTop: spacing.lg,
+          backgroundColor: c.surface,
+          borderRadius: radii.md,
+          borderWidth: 1,
+          borderColor: c.border,
+          paddingVertical: 14,
+          alignItems: 'center' as const,
+        },
         saveText: { ...typography.bodyBold, color: c.bg, fontSize: 16 },
+        saveTextIdle: { ...typography.bodyBold, color: c.textMuted, fontSize: 16 },
         themeRow: { gap: spacing.md },
         themeCard: {
           backgroundColor: c.surface,
@@ -126,6 +144,40 @@ export default function SettingsScreen() {
         linkText: { ...typography.body, color: c.accent },
         logout: { paddingVertical: spacing.md },
         logoutText: { ...typography.bodyBold, color: c.coral },
+        discardScrim: {
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.45)',
+          justifyContent: 'center' as const,
+          paddingHorizontal: spacing.xl,
+        },
+        discardCard: {
+          backgroundColor: c.surface,
+          borderRadius: radii.lg,
+          borderWidth: 1,
+          borderColor: c.border,
+          padding: spacing.lg,
+          gap: spacing.sm,
+        },
+        discardTitle: { ...typography.headline, color: c.text },
+        discardBody: { ...typography.body, color: c.textSecondary, fontSize: 14, lineHeight: 20 },
+        discardActions: {
+          flexDirection: 'row' as const,
+          justifyContent: 'flex-end' as const,
+          gap: spacing.sm,
+          marginTop: spacing.sm,
+        },
+        discardStay: {
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+        },
+        discardStayText: { ...typography.label, color: c.textSecondary },
+        discardLeave: {
+          backgroundColor: c.coral,
+          borderRadius: radii.md,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+        },
+        discardLeaveText: { ...typography.bodyBold, color: c.bg },
       }),
       [],
     ),
@@ -134,32 +186,89 @@ export default function SettingsScreen() {
   const [displayName, setDisplayName] = useState(currentUser.displayName);
   const [bio, setBio] = useState(currentUser.bio ?? '');
   const [isPublic, setIsPublic] = useState(currentUser.isPublic);
+  const [avatarEdit, setAvatarEdit] = useState<AvatarEditState>({ status: 'saved' });
   const [prefs, setPrefs] = useState<AppPreferences | null>(null);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [messageError, setMessageError] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const [allowLeave, setAllowLeave] = useState(false);
+  const pendingRepeat = useRef<(() => void) | null>(null);
+
+  const resetDraft = useCallback(() => {
+    setDisplayName(currentUser.displayName);
+    setBio(currentUser.bio ?? '');
+    setIsPublic(currentUser.isPublic);
+    setAvatarEdit({ status: 'saved' });
+    setMessage(null);
+  }, [currentUser]);
 
   useEffect(() => {
     setDisplayName(currentUser.displayName);
     setBio(currentUser.bio ?? '');
     setIsPublic(currentUser.isPublic);
+    setAvatarEdit({ status: 'saved' });
+    setAllowLeave(false);
   }, [currentUser]);
 
   useEffect(() => {
     void loadPreferences().then(setPrefs);
   }, []);
 
+  const dirty = useMemo(() => {
+    const nameChanged = displayName.trim() !== currentUser.displayName;
+    const bioChanged = bio.trim() !== (currentUser.bio ?? '');
+    const privacyChanged = isPublic !== currentUser.isPublic;
+    const avatarChanged = avatarEdit.status !== 'saved';
+    return nameChanged || bioChanged || privacyChanged || avatarChanged;
+  }, [displayName, bio, isPublic, avatarEdit, currentUser]);
+
+  const preventLeave = dirty && !saving && !allowLeave;
+
+  usePreventRemove(preventLeave, ({ repeat }) => {
+    pendingRepeat.current = repeat;
+    setDiscardOpen(true);
+  });
+
+  useEffect(() => {
+    if (!allowLeave || !pendingRepeat.current) return;
+    const resume = pendingRepeat.current;
+    pendingRepeat.current = null;
+    resume();
+  }, [allowLeave]);
+
+  const stayOnSettings = () => {
+    setDiscardOpen(false);
+    pendingRepeat.current = null;
+  };
+
+  const leaveWithoutSaving = () => {
+    setDiscardOpen(false);
+    resetDraft();
+    setAllowLeave(true);
+  };
+
   const onSaveProfile = async () => {
-    if (!displayName.trim() || saving) return;
+    if (!displayName.trim() || saving || !dirty) return;
     setSaving(true);
     setMessage(null);
+    setMessageError(false);
     try {
+      if (avatarEdit.status === 'pending') {
+        await uploadAvatar(avatarEdit.form);
+      } else if (avatarEdit.status === 'cleared') {
+        await removeAvatar();
+      }
       await updateProfile({
         displayName: displayName.trim(),
         bio: bio.trim(),
         isPublic,
       });
+      setAvatarEdit({ status: 'saved' });
+      setAllowLeave(false);
       setMessage('Profile saved');
     } catch (error) {
+      setMessageError(true);
       setMessage(error instanceof ApiError ? error.message : 'Could not save');
     } finally {
       setSaving(false);
@@ -171,14 +280,27 @@ export default function SettingsScreen() {
     setPrefs(next);
   };
 
+  const canSave = dirty && Boolean(displayName.trim()) && !saving;
+
   return (
+    <>
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <Text style={styles.section}>Profile</Text>
-      <AvatarPicker size={88} />
+      <AvatarPicker
+        size={88}
+        editState={avatarEdit}
+        onEditStateChange={(next) => {
+          setAvatarEdit(next);
+          setMessage(null);
+        }}
+      />
       <Text style={styles.label}>Display name</Text>
       <TextInput
         value={displayName}
-        onChangeText={setDisplayName}
+        onChangeText={(value) => {
+          setDisplayName(value);
+          setMessage(null);
+        }}
         style={styles.input}
         placeholderTextColor={colors.textMuted}
       />
@@ -196,14 +318,16 @@ export default function SettingsScreen() {
       <Text style={styles.label}>Bio</Text>
       <TextInput
         value={bio}
-        onChangeText={setBio}
+        onChangeText={(value) => {
+          setBio(value);
+          setMessage(null);
+        }}
         placeholder="A line about what you watch, read, and listen to"
         placeholderTextColor={colors.textMuted}
         style={[styles.input, styles.bio]}
         multiline
       />
 
-      <Text style={styles.section}>Privacy</Text>
       <View style={styles.privacyRow}>
         <View style={{ flex: 1 }}>
           <Text style={styles.privacyTitle}>Public profile</Text>
@@ -215,7 +339,10 @@ export default function SettingsScreen() {
         </View>
         <Switch
           value={isPublic}
-          onValueChange={setIsPublic}
+          onValueChange={(value) => {
+            setIsPublic(value);
+            setMessage(null);
+          }}
           trackColor={{ false: colors.border, true: colors.accentDim }}
           thumbColor={isPublic ? colors.accent : colors.textSecondary}
         />
@@ -223,12 +350,16 @@ export default function SettingsScreen() {
 
       <Pressable
         onPress={() => void onSaveProfile()}
-        disabled={saving || !displayName.trim()}
-        style={[styles.save, (saving || !displayName.trim()) && styles.saveDisabled]}
+        disabled={!canSave}
+        style={canSave ? styles.save : styles.saveIdle}
       >
-        <Text style={styles.saveText}>{saving ? 'Saving…' : 'Save profile'}</Text>
+        <Text style={canSave ? styles.saveText : styles.saveTextIdle}>
+          {saving ? 'Saving…' : 'Save profile'}
+        </Text>
       </Pressable>
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {message ? (
+        <Text style={messageError ? styles.messageError : styles.message}>{message}</Text>
+      ) : null}
 
       <Text style={styles.section}>Appearance</Text>
       <Text style={styles.hint}>Pick a palette — applies across the app.</Text>
@@ -317,7 +448,6 @@ export default function SettingsScreen() {
               </Pressable>
             ))}
           </View>
-
         </>
       ) : null}
 
@@ -343,5 +473,30 @@ export default function SettingsScreen() {
         <Text style={styles.logoutText}>Sign out</Text>
       </Pressable>
     </ScrollView>
+
+    <Modal
+      visible={discardOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={stayOnSettings}
+    >
+      <View style={styles.discardScrim}>
+        <View style={styles.discardCard}>
+          <Text style={styles.discardTitle}>Discard changes?</Text>
+          <Text style={styles.discardBody}>
+            Your changes won’t be saved. Are you sure you want to leave?
+          </Text>
+          <View style={styles.discardActions}>
+            <Pressable style={styles.discardStay} onPress={stayOnSettings}>
+              <Text style={styles.discardStayText}>Stay</Text>
+            </Pressable>
+            <Pressable style={styles.discardLeave} onPress={leaveWithoutSaving}>
+              <Text style={styles.discardLeaveText}>Leave</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 }

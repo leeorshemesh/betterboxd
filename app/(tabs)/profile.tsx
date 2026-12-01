@@ -11,11 +11,11 @@ import {
 import { Link, type Href } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { AvatarPicker } from '@/components/AvatarPicker';
+import { Avatar } from '@/components/Avatar';
+import { HelpTip } from '@/components/HelpTip';
 import { PendingBadge } from '@/components/PendingBadge';
 import { TimelineRow } from '@/components/TimelineRow';
 import { TopFive } from '@/components/TopFive';
-import { TopFiveEditor } from '@/components/TopFiveEditor';
 import { colors, radii, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
 import { updatePreferences } from '@/services/preferences';
@@ -57,7 +57,7 @@ export default function ProfileScreen() {
   const Header = (
     <View>
       <View style={styles.header}>
-        <AvatarPicker size={72} showHint={false} />
+        <Avatar user={currentUser} size={72} />
         <View style={styles.headerMeta}>
           <View style={styles.nameRow}>
             <Text style={styles.displayName}>{currentUser.displayName}</Text>
@@ -99,33 +99,35 @@ export default function ProfileScreen() {
         diary={diary}
         editing={editingTopFive}
         onEdit={() => setEditingTopFive((value) => !value)}
+        onSave={onTopFiveSave}
       />
-      {editingTopFive ? (
-        <View style={styles.editorWrap}>
-          <TopFiveEditor
-            config={topFive}
-            diary={diary}
-            onModeChange={onTopFiveMode}
-            onSave={onTopFiveSave}
-          />
-        </View>
-      ) : null}
 
       <View style={styles.queues}>
-        <Text style={styles.queuesTitle}>Queues</Text>
-        <Text style={styles.queuesHint}>Lists of titles you still want to get to.</Text>
-        {lists.map((list) => (
+        <View style={styles.sectionTitleRow}>
+          <Text style={styles.queuesTitle}>Queues</Text>
+          <HelpTip
+            title="Queues"
+            body="Lists of titles you still want to get to — movies, shows, books, music, plus any custom lists you make."
+          />
+        </View>
+        {(lists ?? []).map((list) => (
           <Link key={list.id} href={'/lists' as Href} asChild>
             <Pressable style={styles.queueRow}>
               <Text style={styles.queueName}>{list.name}</Text>
-              <Text style={styles.queueCount}>{list.mediaIds.length}</Text>
+              <Text style={styles.queueCount}>{(list.mediaIds ?? []).length}</Text>
             </Pressable>
           </Link>
         ))}
       </View>
 
       <View style={styles.timelineHeader}>
-        <Text style={styles.timelineTitle}>Timeline</Text>
+        <View style={[styles.sectionTitleRow, styles.timelineTitleRow]}>
+          <Text style={styles.timelineTitle}>Timeline</Text>
+          <HelpTip
+            title="Timeline"
+            body="Everything you’ve logged, newest first. Open a row to read the review and comments."
+          />
+        </View>
         <Text style={styles.timelineHint}>
           {reviewCount === 1 ? '1 review' : `${reviewCount} reviews`} · newest first
         </Text>
@@ -228,12 +230,6 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textMuted,
   },
-  editorWrap: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
   queues: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
@@ -241,15 +237,15 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: spacing.sm,
+  },
   queuesTitle: {
     ...typography.title,
     color: colors.text,
-  },
-  queuesHint: {
-    ...typography.caption,
-    color: colors.textMuted,
-    marginTop: 2,
-    marginBottom: spacing.sm,
   },
   queueRow: {
     flexDirection: 'row',
@@ -274,6 +270,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  timelineTitleRow: {
+    marginBottom: 0,
+    flexShrink: 1,
   },
   timelineTitle: {
     ...typography.title,

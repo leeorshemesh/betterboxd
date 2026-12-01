@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
-import { formatDayLabel } from '@/utils/format';
+import { formatCommentWhen } from '@/utils/format';
 
 export default function MyCommentsScreen() {
   const { getUserComments, getReview, currentUser } = useAppState();
@@ -24,7 +24,7 @@ export default function MyCommentsScreen() {
         return (
           <Link href={`/review/${item.reviewId}`} asChild>
             <Pressable style={styles.row}>
-              <Text style={styles.date}>{formatDayLabel(item.createdAt, true)}</Text>
+              <Text style={styles.date}>{formatCommentWhen(item.createdAt, true)}</Text>
               <Text style={styles.on}>
                 On {title}
               </Text>

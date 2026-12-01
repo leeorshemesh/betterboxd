@@ -126,7 +126,7 @@ export interface TopFiveSlot {
 
 export interface TopFiveConfig {
   mode: TopFiveMode;
-  /** Independent curated lists per mode. Mixed is its own top five. */
+  /** Independent curated lists per mode. `mixed` is the All time top five. */
   slotsByMode: Record<TopFiveMode, TopFiveSlot[]>;
 }
 

@@ -6,6 +6,8 @@ import { after, before, describe, test } from 'node:test';
 
 const dbDir = mkdtempSync(join(tmpdir(), 'betterboxd-test-'));
 process.env.BETTERBOXD_DB_PATH = join(dbDir, 'test.sqlite');
+// Prevent server/.env Resend credentials from calling the live API during tests.
+process.env.RESEND_API_KEY = '';
 
 const { app } = await import('./app.js');
 const { seed } = await import('./seed.js');
@@ -226,6 +228,39 @@ describe('friends privacy and feed', () => {
     const deleted = await json('DELETE', `/lists/${customId}`, undefined, mayaToken);
     assert.equal(deleted.status, 200);
     assert.ok(!(deleted.body.lists as Json[]).some((list) => list.id === customId));
+  });
+
+  test('forgot password issues a reset that can set a new password', async () => {
+    const email = `reset-${Date.now()}@test.local`;
+    const username = `rst_${Date.now().toString(36).slice(-6)}`;
+    const registered = await json('POST', '/auth/register', {
+      email,
+      username,
+      password: 'oldpass12',
+      displayName: 'Reset Me',
+    });
+    assert.equal(registered.status, 201);
+
+    const forgot = await json('POST', '/auth/forgot-password', { email });
+    assert.equal(forgot.status, 200);
+    assert.equal(forgot.body.ok, true);
+    const resetUrl = forgot.body.devResetUrl as string;
+    assert.ok(typeof resetUrl === 'string' && resetUrl.includes('reset='));
+    const token = new URL(resetUrl).searchParams.get('reset');
+    assert.ok(token);
+
+    const reset = await json('POST', '/auth/reset-password', {
+      token,
+      password: 'newpass99',
+    });
+    assert.equal(reset.status, 200);
+    assert.ok(typeof reset.body.token === 'string');
+
+    const oldLogin = await json('POST', '/auth/login', { email, password: 'oldpass12' });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await json('POST', '/auth/login', { email, password: 'newpass99' });
+    assert.equal(newLogin.status, 200);
   });
 
   test('diary delete is owner-scoped', async () => {

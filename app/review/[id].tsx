@@ -18,7 +18,7 @@ import { colors, radii, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
 import { ApiError } from '@/services/api';
 import { getMediaSync } from '@/services/mediaService';
-import { formatDayLabel, mediaTargetLabel } from '@/utils/format';
+import { formatCommentWhen, formatDayLabel, mediaTargetLabel } from '@/utils/format';
 
 export default function ReviewDetailScreen() {
   const router = useRouter();
@@ -170,7 +170,7 @@ export default function ReviewDetailScreen() {
                 <Text style={styles.commentMeta}>
                   <Text style={styles.commentName}>{cu?.displayName ?? 'User'}</Text>
                   {' · '}
-                  {formatDayLabel(c.createdAt, true)}
+                  {formatCommentWhen(c.createdAt, true)}
                 </Text>
                 <Text style={styles.commentBody}>{c.body}</Text>
                 {c.visibilityNote ? (

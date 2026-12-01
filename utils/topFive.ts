@@ -38,7 +38,8 @@ export function slotsForMode(
   config: TopFiveConfig,
   diary: DiaryEntry[] = [],
 ): Array<TopFiveSlot & { media: MediaItem }> {
-  const slots = config.slotsByMode[config.mode] ?? [];
+  const byMode = config.slotsByMode ?? emptySlotsByMode();
+  const slots = byMode[config.mode] ?? [];
   return slots
     .map((slot) => {
       const media = mediaForId(slot.mediaId, diary);

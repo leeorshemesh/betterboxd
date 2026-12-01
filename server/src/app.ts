@@ -12,8 +12,9 @@ import {
   saveAvatarFile,
 } from './avatars.js';
 import { catalogRoutes } from './catalog/routes.js';
+import { appOrigin, sendPasswordResetEmail } from './email.js';
 import { corsOrigins } from './env.js';
-import { HttpError, nowPlusDays } from './http.js';
+import { HttpError, nowPlusDays, nowPlusHours } from './http.js';
 import { hashPassword, newSessionToken, verifyPassword } from './passwords.js';
 import { rateLimit } from './rateLimit.js';
 import * as repo from './repos.js';
@@ -94,6 +95,14 @@ app.use(
   '/auth/login',
   rateLimit({ limit: 20, windowMs: 60_000, keySuffix: 'auth-login' }),
 );
+app.use(
+  '/auth/forgot-password',
+  rateLimit({ limit: 5, windowMs: 60_000, keySuffix: 'auth-forgot' }),
+);
+app.use(
+  '/auth/reset-password',
+  rateLimit({ limit: 10, windowMs: 60_000, keySuffix: 'auth-reset' }),
+);
 
 app.route('/catalog', catalogRoutes);
 
@@ -135,6 +144,47 @@ app.post('/auth/logout', (c) => {
   const token = requireToken(c);
   repo.deleteSession(token);
   return c.body(null, 204);
+});
+
+app.post('/auth/forgot-password', async (c) => {
+  const body = await readJson(c.req.raw);
+  const email = parseEmail(body.email);
+  const user = repo.findUserByEmail(email);
+  // Always look successful so we don't leak whether an email is registered.
+  const generic = {
+    ok: true as const,
+    message: 'If that email is registered, we sent a reset link.',
+  };
+  if (!user) return c.json(generic);
+
+  const rawToken = newSessionToken();
+  repo.createPasswordResetToken(user.id, rawToken, nowPlusHours(1));
+  const resetUrl = `${appOrigin()}/sign-in?reset=${encodeURIComponent(rawToken)}`;
+
+  try {
+    await sendPasswordResetEmail({ to: user.email, resetUrl });
+  } catch (error) {
+    // Keep the generic success response so we don't leak account existence.
+    console.error('[password-reset] send failed', error);
+  }
+
+  // Local/dev: always include the link so testing works with or without Resend.
+  if (process.env.NODE_ENV !== 'production') {
+    return c.json({ ...generic, devResetUrl: resetUrl });
+  }
+  return c.json(generic);
+});
+
+app.post('/auth/reset-password', async (c) => {
+  const body = await readJson(c.req.raw);
+  const token = requiredText(body.token, 'token', 200);
+  const password = parsePassword(body.password);
+  const userId = repo.consumePasswordResetToken(token);
+  repo.setPasswordHash(userId, await hashPassword(password));
+  repo.deleteSessionsForUser(userId);
+  const sessionToken = newSessionToken();
+  repo.createSession(userId, sessionToken, nowPlusDays(30));
+  return c.json({ token: sessionToken, user: repo.accountPayload(userId).user });
 });
 
 app.get('/auth/me', (c) => c.json(repo.accountPayload(requireUser(c))));

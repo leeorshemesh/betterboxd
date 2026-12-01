@@ -19,11 +19,19 @@ interface SignUpInput {
   displayName: string;
 }
 
+interface ForgotPasswordResult {
+  message: string;
+  /** Present in local/dev when email sending is not configured. */
+  devResetUrl?: string;
+}
+
 interface AuthValue {
   status: Status;
   bootError: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: SignUpInput) => Promise<void>;
+  requestPasswordReset: (email: string) => Promise<ForgotPasswordResult>;
+  resetPassword: (token: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   retryBoot: () => void;
   forgetSession: () => Promise<void>;
@@ -108,10 +116,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('signedIn');
   }, []);
 
+  const requestPasswordReset = useCallback(async (email: string) => {
+    return api<ForgotPasswordResult>('/auth/forgot-password', {
+      method: 'POST',
+      body: { email },
+    });
+  }, []);
+
+  const resetPassword = useCallback(async (token: string, password: string) => {
+    const result = await api<{ token: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: { token, password },
+    });
+    await setToken(result.token);
+    setBootError(null);
+    setStatus('signedIn');
+  }, []);
+
   const retryBoot = useCallback(() => setBootAttempt((attempt) => attempt + 1), []);
 
   return (
-    <AuthContext.Provider value={{ status, bootError, signIn, signUp, signOut, retryBoot, forgetSession }}>
+    <AuthContext.Provider
+      value={{
+        status,
+        bootError,
+        signIn,
+        signUp,
+        requestPasswordReset,
+        resetPassword,
+        signOut,
+        retryBoot,
+        forgetSession,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

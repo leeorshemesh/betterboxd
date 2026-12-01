@@ -30,8 +30,14 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (never commit API keys — use Railway / host env vars)
 .env
+.env.*
+!.env.example
+!**/.env.example
+server/.env
+server/.env.*
+!server/.env.example
 .env*.local
 
 # account API database

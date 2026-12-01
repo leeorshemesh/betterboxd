@@ -109,28 +109,50 @@ function byLoggedOn(a: DiaryEntry, b: DiaryEntry): number {
 }
 
 function mergeById<T extends { id: string }>(current: T[], incoming: T[]): T[] {
-  const map = new Map(current.map((item) => [item.id, item]));
-  for (const item of incoming) map.set(item.id, item);
+  const map = new Map((current ?? []).map((item) => [item.id, item]));
+  for (const item of incoming ?? []) map.set(item.id, item);
   return [...map.values()];
 }
 
 function rememberUsers(current: User[], incoming: Array<User | undefined>): User[] {
-  const map = new Map(current.map((user) => [user.id, user]));
+  const map = new Map((current ?? []).map((user) => [user.id, user]));
   for (const user of incoming) {
     if (!user) continue;
     const existing = map.get(user.id);
+    const incomingFriends = user.friendIds ?? [];
     map.set(
       user.id,
       existing
         ? {
             ...existing,
             ...user,
-            friendIds: user.friendIds.length > 0 ? user.friendIds : existing.friendIds,
+            friendIds: incomingFriends.length > 0 ? incomingFriends : (existing.friendIds ?? []),
           }
-        : user,
+        : { ...user, friendIds: incomingFriends },
     );
   }
   return [...map.values()];
+}
+
+function normalizeTopFive(value: TopFiveConfig | null | undefined): TopFiveConfig {
+  return {
+    mode: value?.mode ?? 'mixed',
+    slotsByMode: {
+      mixed: value?.slotsByMode?.mixed ?? [],
+      movie: value?.slotsByMode?.movie ?? [],
+      show: value?.slotsByMode?.show ?? [],
+      book: value?.slotsByMode?.book ?? [],
+      music: value?.slotsByMode?.music ?? [],
+    },
+  };
+}
+
+function normalizeLists(value: MediaList[] | null | undefined): MediaList[] {
+  return (value ?? []).map((list) => ({
+    ...list,
+    isDefault: list.isDefault ?? list.kind !== 'custom',
+    mediaIds: list.mediaIds ?? [],
+  }));
 }
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
@@ -155,17 +177,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const applyAccount = useCallback((account: AccountPayload) => {
     setCurrentUser(account.user);
-    setFriends(account.friends);
-    setIncomingRequests(account.incomingRequests);
-    setOutgoingRequests(account.outgoingRequests);
-    setLists(
-      account.lists.map((list) => ({
-        ...list,
-        isDefault: list.isDefault ?? list.kind !== 'custom',
-      })),
-    );
-    setTopFive(account.topFive);
-    setDirectory((prev) => rememberUsers(prev, [account.user, ...account.friends]));
+    setFriends(account.friends ?? []);
+    setIncomingRequests(account.incomingRequests ?? []);
+    setOutgoingRequests(account.outgoingRequests ?? []);
+    setLists(normalizeLists(account.lists));
+    setTopFive(normalizeTopFive(account.topFive));
+    setDirectory((prev) => rememberUsers(prev, [account.user, ...(account.friends ?? [])]));
   }, []);
 
   useEffect(() => {
@@ -182,24 +199,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         ]);
         if (cancelled) return;
         applyAccount(account);
-        setDiary([...diaryPayload.entries].sort(byLoggedOn));
-        cacheMediaItems(diaryPayload.entries.map((entry) => entry.media));
+        const diaryEntries = diaryPayload.entries ?? [];
+        const diaryReviews = diaryPayload.reviews ?? [];
+        const feedReviews = feedPayload.reviews ?? [];
+        const feedComments = feedPayload.comments ?? [];
+        const myComments = mine.comments ?? [];
+        setDiary([...diaryEntries].sort(byLoggedOn));
+        cacheMediaItems(diaryEntries.map((entry) => entry.media));
         cacheMediaItems(
-          [...diaryPayload.reviews, ...feedPayload.reviews]
+          [...diaryReviews, ...feedReviews]
             .map((review) => review.media)
             .filter((media): media is MediaItem => Boolean(media)),
         );
-        setReviews(mergeById(diaryPayload.reviews, feedPayload.reviews));
-        setComments(mergeById(mine.comments, feedPayload.comments));
-        setActivities(feedPayload.activities);
+        setReviews(mergeById(diaryReviews, feedReviews));
+        setComments(mergeById(myComments, feedComments));
+        setActivities(feedPayload.activities ?? []);
         setDirectory((prev) =>
           rememberUsers(prev, [
             account.user,
-            ...account.friends,
-            ...diaryPayload.reviews.map((review) => review.author),
-            ...feedPayload.reviews.map((review) => review.author),
-            ...mine.comments.map((comment) => comment.author),
-            ...feedPayload.comments.map((comment) => comment.author),
+            ...(account.friends ?? []),
+            ...diaryReviews.map((review) => review.author),
+            ...feedReviews.map((review) => review.author),
+            ...myComments.map((comment) => comment.author),
+            ...feedComments.map((comment) => comment.author),
           ]),
         );
         setReady(true);
@@ -242,7 +264,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const setTopFiveMode = useCallback((mode: TopFiveMode) => {
     setTopFive((prev) => ({ ...prev, mode }));
     void api<{ topFive: TopFiveConfig }>('/top-five', { method: 'PATCH', body: { mode } })
-      .then((result) => setTopFive(result.topFive))
+      .then((result) => setTopFive(normalizeTopFive(result.topFive)))
       .catch(() => undefined);
   }, []);
 
@@ -252,7 +274,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         method: 'PATCH',
         body: { mode, slots },
       });
-      setTopFive(result.topFive);
+      setTopFive(normalizeTopFive(result.topFive));
     },
     [],
   );
@@ -319,9 +341,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       body: listId ? { media, listId } : { media },
     });
     setLists((prev) => {
-      const exists = prev.some((list) => list.id === result.list.id);
-      if (!exists) return [...prev, result.list];
-      return prev.map((list) => (list.id === result.list.id ? result.list : list));
+      const next = prev.some((list) => list.id === result.list.id)
+        ? prev.map((list) => (list.id === result.list.id ? result.list : list))
+        : [...prev, result.list];
+      return normalizeLists(next);
     });
     return result;
   }, []);
@@ -332,7 +355,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       `/lists/items/${encodeURIComponent(mediaId)}${query}`,
       { method: 'DELETE' },
     );
-    setLists(result.lists);
+    setLists(normalizeLists(result.lists));
   }, []);
 
   const createList = useCallback(async (name: string) => {
@@ -340,7 +363,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       body: { name },
     });
-    setLists((prev) => [...prev, result.list]);
+    setLists((prev) => normalizeLists([...prev, result.list]));
     return result.list;
   }, []);
 
@@ -349,7 +372,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       method: 'PATCH',
       body: { name },
     });
-    setLists((prev) => prev.map((list) => (list.id === result.list.id ? result.list : list)));
+    setLists((prev) =>
+      normalizeLists(prev.map((list) => (list.id === result.list.id ? result.list : list))),
+    );
     return result.list;
   }, []);
 
@@ -357,7 +382,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const result = await api<{ lists: MediaList[] }>(`/lists/${encodeURIComponent(listId)}`, {
       method: 'DELETE',
     });
-    setLists(result.lists);
+    setLists(normalizeLists(result.lists));
   }, []);
 
   const updateProfile = useCallback(
