@@ -3,7 +3,13 @@ import {
   getCatalogById,
   searchCatalog,
 } from './mockCatalog.js';
-import { openLibraryGetById, openLibrarySearch } from './openLibrary.js';
+import {
+  isOpenLibraryHealthy,
+  openLibraryGetById,
+  openLibrarySearch,
+  openLibrarySimilar,
+  parseOpenLibraryId,
+} from './openLibrary.js';
 import { rankAndDedupe, rankAndInterleaveByType } from './rank.js';
 import {
   isSpotifyConfigured,
@@ -161,16 +167,28 @@ export async function catalogSimilar(id: string): Promise<MediaItem[]> {
       console.warn('TMDB similar failed', e);
     }
   }
+
   const seed = (await catalogGetById(id)) ?? getCatalogById(id);
   if (!seed) return [];
-  const pool = await catalogSearch({ query: '', type: seed.type, genre: seed.genres[0] });
+
+  if (seed.type === 'book' || parseOpenLibraryId(id)) {
+    try {
+      const similar = await openLibrarySimilar(seed);
+      if (similar.length > 0) return similar;
+    } catch (e) {
+      console.warn('Open Library similar failed', e);
+    }
+  }
+
+  // Generic fallback: popular browse for the seed type (no fragile genre chip match).
+  const pool = await catalogSearch({ query: '', type: seed.type });
   return pool.filter((item) => item.id !== id).slice(0, 12);
 }
 
 export function catalogProviderStatus() {
   return {
     tmdb: isTmdbConfigured(),
-    openLibrary: true,
+    openLibrary: isOpenLibraryHealthy(),
     spotify: isSpotifyConfigured(),
   };
 }

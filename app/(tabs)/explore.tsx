@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +11,7 @@ import {
 import { Link, type Href } from 'expo-router';
 
 import { FilterChips } from '@/components/FilterChips';
+import { ForYouRow } from '@/components/ForYouRow';
 import { MediaArt } from '@/components/MediaArt';
 import { colors, radii, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
@@ -21,7 +21,7 @@ import {
 } from '@/services/mediaService';
 import { loadPreferences } from '@/services/preferences';
 import { buildForYou } from '@/services/recommendations';
-import type { FeedFilter, MediaItem } from '@/types';
+import type { FeedFilter, MediaItem, MediaType } from '@/types';
 
 const RECENT_LIMIT = 6;
 
@@ -39,6 +39,7 @@ export default function ExploreScreen() {
   const [usedMockFallback, setUsedMockFallback] = useState(false);
   const [tmdbLive, setTmdbLive] = useState(true);
   const [spotifyLive, setSpotifyLive] = useState(true);
+  const [openLibraryLive, setOpenLibraryLive] = useState(true);
 
   const showBrowse = !query.trim() && !genre;
   const listMediaIds = useMemo(() => lists.flatMap((list) => list.mediaIds), [lists]);
@@ -53,13 +54,15 @@ export default function ExploreScreen() {
     void refreshMediaProviderStatus().then((p) => {
       setTmdbLive(p.tmdb);
       setSpotifyLive(p.spotify);
+      setOpenLibraryLive(p.openLibrary !== false);
     });
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     setLoadingRecs(true);
-    void buildForYou({ diary, friendReviews, listMediaIds })
+    const mediaType: MediaType | undefined = filter === 'all' ? undefined : filter;
+    void buildForYou({ diary, friendReviews, listMediaIds, mediaType })
       .then((items) => {
         if (!cancelled) setForYou(items);
       })
@@ -69,7 +72,7 @@ export default function ExploreScreen() {
     return () => {
       cancelled = true;
     };
-  }, [diary, friendReviews, listMediaIds]);
+  }, [diary, friendReviews, listMediaIds, filter]);
 
   const runSearch = useCallback(async () => {
     setLoading(true);
@@ -81,11 +84,14 @@ export default function ExploreScreen() {
       });
       setResults(items);
       const filmNeedsKey = filter === 'all' || filter === 'movie' || filter === 'show';
-      setUsedMockFallback(filmNeedsKey && !tmdbLive);
+      const bookNeedsLive = filter === 'all' || filter === 'book';
+      setUsedMockFallback(
+        (filmNeedsKey && !tmdbLive) || (bookNeedsLive && !openLibraryLive),
+      );
     } finally {
       setLoading(false);
     }
-  }, [query, filter, genre, tmdbLive]);
+  }, [query, filter, genre, tmdbLive, openLibraryLive]);
 
   useEffect(() => {
     const t = setTimeout(runSearch, 180);
@@ -105,9 +111,6 @@ export default function ExploreScreen() {
     }
     return 'Browse popular titles, or type to search.';
   })();
-
-  const filteredForYou =
-    filter === 'all' ? forYou : forYou.filter((item) => item.type === filter);
 
   const header = (
     <View>
@@ -153,44 +156,18 @@ export default function ExploreScreen() {
 
       {usedMockFallback ? (
         <Text style={styles.banner}>
-          Live film data needs TMDB_API_KEY on the server
-          {!spotifyLive ? ' · music is on sample catalog' : ''}.
+          {[
+            !tmdbLive ? 'Live film data needs TMDB_API_KEY on the server' : null,
+            !spotifyLive ? 'music is on sample catalog' : null,
+            !openLibraryLive ? 'books are on sample catalog' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          .
         </Text>
       ) : null}
 
-      {showBrowse ? (
-        <View style={styles.forYouBlock}>
-          <Text style={styles.forYouTitle}>For you</Text>
-          <Text style={styles.forYouHint}>
-            From your high ratings and friends’ favorites you haven’t logged.
-          </Text>
-          {loadingRecs ? (
-            <ActivityIndicator color={colors.accent} style={{ marginVertical: 12 }} />
-          ) : filteredForYou.length === 0 ? (
-            <Text style={styles.forYouEmpty}>
-              Log a few titles you love (4★+) to unlock personalized picks.
-            </Text>
-          ) : (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.forYouRow}
-            >
-              {filteredForYou.map((item) => (
-                <Link key={item.id} href={`/media/${item.type}/${item.id}`} asChild>
-                  <Pressable style={styles.forYouCard}>
-                    <MediaArt media={item} size={88} />
-                    <Text style={styles.forYouCardTitle} numberOfLines={2}>
-                      {item.title}
-                    </Text>
-                  </Pressable>
-                </Link>
-              ))}
-            </ScrollView>
-          )}
-          <Text style={styles.browseLabel}>Browse</Text>
-        </View>
-      ) : null}
+      {showBrowse ? <ForYouRow items={forYou} loading={loadingRecs} showBrowseLabel /> : null}
     </View>
   );
 
@@ -319,49 +296,6 @@ const styles = StyleSheet.create({
     color: colors.amber,
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.sm,
-  },
-  forYouBlock: {
-    paddingTop: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  forYouTitle: {
-    ...typography.title,
-    color: colors.text,
-    paddingHorizontal: spacing.lg,
-    fontSize: 18,
-  },
-  forYouHint: {
-    ...typography.caption,
-    color: colors.textMuted,
-    paddingHorizontal: spacing.lg,
-    marginTop: 4,
-    marginBottom: spacing.sm,
-  },
-  forYouEmpty: {
-    ...typography.body,
-    color: colors.textMuted,
-    paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-  },
-  forYouRow: {
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  forYouCard: {
-    width: 96,
-    gap: 6,
-  },
-  forYouCardTitle: {
-    ...typography.caption,
-    color: colors.textSecondary,
-  },
-  browseLabel: {
-    ...typography.title,
-    color: colors.text,
-    paddingHorizontal: spacing.lg,
-    fontSize: 18,
-    marginTop: spacing.sm,
   },
   genreList: {
     height: 44,

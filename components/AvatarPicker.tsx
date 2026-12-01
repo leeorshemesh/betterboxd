@@ -58,7 +58,8 @@ export function AvatarPicker({ size = 72, showHint = true }: AvatarPickerProps) 
       if (Platform.OS === 'web') {
         const response = await fetch(manipulated.uri);
         const blob = await response.blob();
-        form.append('file', blob, filename);
+        const file = new File([blob], filename, { type: 'image/jpeg' });
+        form.append('file', file);
       } else {
         form.append('file', {
           uri: manipulated.uri,

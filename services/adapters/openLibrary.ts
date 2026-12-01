@@ -48,17 +48,31 @@ export function parseOpenLibraryId(id: string): string | null {
 }
 
 export async function openLibrarySearch(query: string): Promise<MediaItem[]> {
-  const q = query.trim() || 'award winning fiction';
+  const q = query.trim() || 'subject:fiction language:eng';
   const url = new URL('https://openlibrary.org/search.json');
   url.searchParams.set('q', q);
   url.searchParams.set('limit', '20');
-  url.searchParams.set('fields', 'key,title,author_name,first_publish_year,cover_i,subject');
+  url.searchParams.set(
+    'fields',
+    'key,title,author_name,first_publish_year,cover_i,subject,edition_count,ratings_count',
+  );
 
   const res = await fetch(url.toString());
   if (!res.ok) throw new Error(`Open Library ${res.status}`);
-  const data = (await res.json()) as { docs?: OlDoc[] };
+  const data = (await res.json()) as {
+    docs?: Array<
+      OlDoc & { edition_count?: number; ratings_count?: number }
+    >;
+  };
   const items = (data.docs ?? [])
-    .map(toMediaItem)
+    .map((doc) => {
+      const item = toMediaItem(doc);
+      if (!item) return null;
+      const ratings = typeof doc.ratings_count === 'number' ? doc.ratings_count : 0;
+      const editions = typeof doc.edition_count === 'number' ? doc.edition_count : 0;
+      item.popularity = ratings * 2 + editions;
+      return item;
+    })
     .filter((x): x is MediaItem => Boolean(x));
   cacheMediaItems(items);
   return items;

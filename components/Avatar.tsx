@@ -27,6 +27,7 @@ export function Avatar({ user, size = 40, style }: AvatarProps) {
     >
       {uri ? (
         <Image
+          key={uri}
           source={{ uri }}
           style={{ width: size, height: size, borderRadius: size / 2 }}
           accessibilityIgnoresInvertColors

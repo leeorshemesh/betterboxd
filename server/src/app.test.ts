@@ -149,6 +149,85 @@ describe('friends privacy and feed', () => {
     assert.ok(((feed.body.activities as Json[]) ?? []).length > 0);
   });
 
+  test('default lists are one per media type and customs are capped', async () => {
+    const me = await json('GET', '/auth/me', undefined, mayaToken);
+    assert.equal(me.status, 200);
+    const lists = me.body.lists as Json[];
+    const defaults = lists.filter((list) => list.isDefault);
+    assert.equal(defaults.length, 4);
+    const kinds = defaults.map((list) => list.kind).sort();
+    assert.deepEqual(kinds, ['book', 'movie', 'music', 'show']);
+
+    const created = await json(
+      'POST',
+      '/lists',
+      { name: 'Recs from Jordan' },
+      mayaToken,
+    );
+    assert.equal(created.status, 201);
+    const customId = (created.body.list as Json).id as string;
+
+    const movie = defaults.find((list) => list.kind === 'movie')!;
+    const addCustom = await json(
+      'POST',
+      '/lists/items',
+      {
+        listId: customId,
+        media: {
+          id: 'movie-parasite',
+          type: 'movie',
+          title: 'Parasite',
+          subtitle: null,
+          year: 2019,
+          genres: ['thriller'],
+          artColor: '#111',
+          imageUrl: null,
+          artist: null,
+          album: null,
+          musicKind: null,
+        },
+      },
+      mayaToken,
+    );
+    assert.equal(addCustom.status, 200);
+    assert.equal((addCustom.body.list as Json).id, customId);
+
+    const addDefault = await json(
+      'POST',
+      '/lists/items',
+      {
+        media: {
+          id: 'movie-arrival',
+          type: 'movie',
+          title: 'Arrival',
+          subtitle: null,
+          year: 2016,
+          genres: ['sci-fi'],
+          artColor: '#222',
+          imageUrl: null,
+          artist: null,
+          album: null,
+          musicKind: null,
+        },
+      },
+      mayaToken,
+    );
+    assert.equal(addDefault.status, 200);
+    assert.equal((addDefault.body.list as Json).id, movie.id);
+
+    const removed = await json(
+      'DELETE',
+      `/lists/items/movie-parasite?listId=${encodeURIComponent(customId)}`,
+      undefined,
+      mayaToken,
+    );
+    assert.equal(removed.status, 200);
+
+    const deleted = await json('DELETE', `/lists/${customId}`, undefined, mayaToken);
+    assert.equal(deleted.status, 200);
+    assert.ok(!(deleted.body.lists as Json[]).some((list) => list.id === customId));
+  });
+
   test('diary delete is owner-scoped', async () => {
     const created = await json(
       'POST',

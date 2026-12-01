@@ -76,8 +76,11 @@ interface AppStateValue {
   logTitle: (input: NewLogInput) => Promise<{ entry: DiaryEntry; review: Review | null }>;
   deleteDiary: (entryId: string) => Promise<void>;
   addComment: (reviewId: string, body: string) => Promise<Comment>;
-  addToList: (media: MediaItem) => Promise<{ list: MediaList; added: boolean }>;
-  removeFromList: (mediaId: string) => Promise<void>;
+  addToList: (media: MediaItem, listId?: string) => Promise<{ list: MediaList; added: boolean }>;
+  removeFromList: (mediaId: string, listId?: string) => Promise<void>;
+  createList: (name: string) => Promise<MediaList>;
+  renameList: (listId: string, name: string) => Promise<MediaList>;
+  deleteList: (listId: string) => Promise<void>;
   updateProfile: (patch: { displayName?: string; bio?: string; isPublic?: boolean }) => Promise<void>;
   uploadAvatar: (form: FormData) => Promise<void>;
   removeAvatar: () => Promise<void>;
@@ -155,7 +158,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setFriends(account.friends);
     setIncomingRequests(account.incomingRequests);
     setOutgoingRequests(account.outgoingRequests);
-    setLists(account.lists);
+    setLists(
+      account.lists.map((list) => ({
+        ...list,
+        isDefault: list.isDefault ?? list.kind !== 'custom',
+      })),
+    );
     setTopFive(account.topFive);
     setDirectory((prev) => rememberUsers(prev, [account.user, ...account.friends]));
   }, []);
@@ -304,18 +312,49 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return result.comment;
   }, []);
 
-  const addToList = useCallback(async (media: MediaItem) => {
+  const addToList = useCallback(async (media: MediaItem, listId?: string) => {
     cacheMediaItems([media]);
     const result = await api<{ list: MediaList; added: boolean }>('/lists/items', {
       method: 'POST',
-      body: { media },
+      body: listId ? { media, listId } : { media },
     });
-    setLists((prev) => prev.map((list) => (list.id === result.list.id ? result.list : list)));
+    setLists((prev) => {
+      const exists = prev.some((list) => list.id === result.list.id);
+      if (!exists) return [...prev, result.list];
+      return prev.map((list) => (list.id === result.list.id ? result.list : list));
+    });
     return result;
   }, []);
 
-  const removeFromList = useCallback(async (mediaId: string) => {
-    const result = await api<{ lists: MediaList[] }>(`/lists/items/${encodeURIComponent(mediaId)}`, {
+  const removeFromList = useCallback(async (mediaId: string, listId?: string) => {
+    const query = listId ? `?listId=${encodeURIComponent(listId)}` : '';
+    const result = await api<{ lists: MediaList[] }>(
+      `/lists/items/${encodeURIComponent(mediaId)}${query}`,
+      { method: 'DELETE' },
+    );
+    setLists(result.lists);
+  }, []);
+
+  const createList = useCallback(async (name: string) => {
+    const result = await api<{ list: MediaList }>('/lists', {
+      method: 'POST',
+      body: { name },
+    });
+    setLists((prev) => [...prev, result.list]);
+    return result.list;
+  }, []);
+
+  const renameList = useCallback(async (listId: string, name: string) => {
+    const result = await api<{ list: MediaList }>(`/lists/${encodeURIComponent(listId)}`, {
+      method: 'PATCH',
+      body: { name },
+    });
+    setLists((prev) => prev.map((list) => (list.id === result.list.id ? result.list : list)));
+    return result.list;
+  }, []);
+
+  const deleteList = useCallback(async (listId: string) => {
+    const result = await api<{ lists: MediaList[] }>(`/lists/${encodeURIComponent(listId)}`, {
       method: 'DELETE',
     });
     setLists(result.lists);
@@ -479,6 +518,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       addComment,
       addToList,
       removeFromList,
+      createList,
+      renameList,
+      deleteList,
       updateProfile,
       uploadAvatar,
       removeAvatar,
@@ -514,6 +556,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     addComment,
     addToList,
     removeFromList,
+    createList,
+    renameList,
+    deleteList,
     updateProfile,
     uploadAvatar,
     removeAvatar,

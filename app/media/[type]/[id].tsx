@@ -82,9 +82,7 @@ export default function MediaDetailScreen() {
   }
 
   const reviews = getPublicReviewsForMedia(media.id);
-  const listKind =
-    media.type === 'book' ? 'to-read' : media.type === 'music' ? 'to-listen' : 'to-watch';
-  const list = lists.find((l) => l.kind === listKind);
+  const list = lists.find((l) => l.kind === media.type && l.isDefault);
   const alreadyInList = list?.mediaIds.includes(media.id) ?? false;
   const ownEntry =
     diaryEntryId && diary.some((entry) => entry.id === diaryEntryId) ? diaryEntryId : undefined;
@@ -111,8 +109,8 @@ export default function MediaDetailScreen() {
 
   const onToggleList = () => {
     const action = alreadyInList
-      ? removeFromList(media.id).then(() => `Removed from ${list?.name ?? 'list'}`)
-      : addToList(media).then((result) =>
+      ? removeFromList(media.id, list?.id).then(() => `Removed from ${list?.name ?? 'list'}`)
+      : addToList(media, list?.id).then((result) =>
           result.added ? `Added to ${result.list.name}` : `Already on ${result.list.name}`,
         );
     void action

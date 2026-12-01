@@ -105,11 +105,15 @@ export interface Comment {
   visibilityNote?: string;
 }
 
+export type ListKind = MediaType | 'custom';
+
 export interface MediaList {
   id: string;
   userId: string;
   name: string;
-  kind: 'to-watch' | 'to-read' | 'to-listen' | 'custom';
+  kind: ListKind;
+  /** System Movies/Shows/Books/Music queues cannot be deleted. */
+  isDefault: boolean;
   mediaIds: string[];
 }
 

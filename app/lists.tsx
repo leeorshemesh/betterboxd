@@ -5,6 +5,7 @@ import {
   Alert,
   FlatList,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -16,41 +17,48 @@ import { colors, radii, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
 import { ApiError } from '@/services/api';
 import { getMediaSync, mediaService } from '@/services/mediaService';
-import type { MediaItem, MediaList, MediaType } from '@/types';
+import type { ListKind, MediaItem, MediaList, MediaType } from '@/types';
 
 const LIST_META: Record<
-  MediaList['kind'],
-  { short: string; searchType: MediaType | 'film'; hint: string }
+  ListKind,
+  { short: string; searchType: MediaType | 'all'; hint: string }
 > = {
-  'to-watch': {
-    short: 'Watch',
-    searchType: 'film',
-    hint: 'Search movies and shows to add',
+  movie: {
+    short: 'Movies',
+    searchType: 'movie',
+    hint: 'Search movies to add',
   },
-  'to-read': {
-    short: 'Read',
+  show: {
+    short: 'Shows',
+    searchType: 'show',
+    hint: 'Search shows to add',
+  },
+  book: {
+    short: 'Books',
     searchType: 'book',
     hint: 'Search books to add',
   },
-  'to-listen': {
-    short: 'Listen',
+  music: {
+    short: 'Music',
     searchType: 'music',
     hint: 'Search music to add',
   },
   custom: {
     short: 'Custom',
-    searchType: 'film',
-    hint: 'Search titles to add',
+    searchType: 'all',
+    hint: 'Search any title to add',
   },
 };
 
 export default function ListsScreen() {
-  const { lists, addToList, removeFromList } = useAppState();
+  const { lists, addToList, removeFromList, createList, renameList, deleteList } = useAppState();
   const ordered = useMemo(
     () =>
       [...lists].sort((a, b) => {
-        const order = ['to-watch', 'to-read', 'to-listen', 'custom'];
-        return order.indexOf(a.kind) - order.indexOf(b.kind);
+        const order: ListKind[] = ['movie', 'show', 'book', 'music', 'custom'];
+        const byKind = order.indexOf(a.kind) - order.indexOf(b.kind);
+        if (byKind !== 0) return byKind;
+        return a.name.localeCompare(b.name);
       }),
     [lists],
   );
@@ -61,9 +69,19 @@ export default function ListsScreen() {
   const [searching, setSearching] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [newListName, setNewListName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+
+  useEffect(() => {
+    if (!ordered.some((list) => list.id === selectedId)) {
+      setSelectedId(ordered[0]?.id);
+    }
+  }, [ordered, selectedId]);
 
   const selected = ordered.find((list) => list.id === selectedId) ?? ordered[0];
-  const meta = selected ? LIST_META[selected.kind] : LIST_META['to-watch'];
+  const meta = selected ? LIST_META[selected.kind] : LIST_META.movie;
 
   const items = useMemo(() => {
     if (!selected) return [];
@@ -101,12 +119,8 @@ export default function ListsScreen() {
       void (async () => {
         try {
           let found: MediaItem[] = [];
-          if (meta.searchType === 'film') {
-            const [movies, shows] = await Promise.all([
-              mediaService.search({ query: trimmed, type: 'movie' }),
-              mediaService.search({ query: trimmed, type: 'show' }),
-            ]);
-            found = [...movies, ...shows];
+          if (meta.searchType === 'all') {
+            found = await mediaService.search({ query: trimmed });
           } else {
             found = await mediaService.search({ query: trimmed, type: meta.searchType });
           }
@@ -128,9 +142,10 @@ export default function ListsScreen() {
   };
 
   const onAdd = async (media: MediaItem) => {
+    if (!selected) return;
     setBusyId(media.id);
     try {
-      const result = await addToList(media);
+      const result = await addToList(media, selected.id);
       showToast(result.added ? `Added to ${result.list.name}` : `Already on ${result.list.name}`);
       setQuery('');
       setResults([]);
@@ -147,17 +162,74 @@ export default function ListsScreen() {
       {
         text: 'Remove',
         style: 'destructive',
-        onPress: () => void removeFromList(mediaId),
+        onPress: () => void removeFromList(mediaId, list.id),
+      },
+    ]);
+  };
+
+  const onCreateList = async () => {
+    const name = newListName.trim();
+    if (name.length < 1) return;
+    setCreating(true);
+    try {
+      const list = await createList(name);
+      setNewListName('');
+      setSelectedId(list.id);
+      showToast(`Created “${list.name}”`);
+    } catch (error) {
+      showToast(error instanceof ApiError ? error.message : 'Could not create list');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const startRename = () => {
+    if (!selected || selected.isDefault || selected.kind !== 'custom') return;
+    setRenameValue(selected.name);
+    setRenaming(true);
+  };
+
+  const saveRename = async () => {
+    if (!selected) return;
+    const name = renameValue.trim();
+    if (!name) return;
+    try {
+      const list = await renameList(selected.id, name);
+      setRenaming(false);
+      showToast(`Renamed to “${list.name}”`);
+    } catch (error) {
+      showToast(error instanceof ApiError ? error.message : 'Could not rename');
+    }
+  };
+
+  const onDeleteSelected = () => {
+    if (!selected || selected.isDefault || selected.kind !== 'custom') return;
+    Alert.alert('Delete list', `Delete “${selected.name}”? Titles on it will be removed from this list only.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: () => {
+          void deleteList(selected.id)
+            .then(() => showToast('List deleted'))
+            .catch((error: unknown) => {
+              showToast(error instanceof ApiError ? error.message : 'Could not delete');
+            });
+        },
       },
     ]);
   };
 
   const header = (
     <View style={styles.header}>
-      <View style={styles.segment}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.segment}
+      >
         {ordered.map((list) => {
           const active = list.id === selected?.id;
-          const label = LIST_META[list.kind]?.short ?? list.name;
+          const label = list.kind === 'custom' ? list.name : (LIST_META[list.kind]?.short ?? list.name);
           return (
             <Pressable
               key={list.id}
@@ -166,7 +238,7 @@ export default function ListsScreen() {
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
             >
-              <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>
+              <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]} numberOfLines={1}>
                 {label}
               </Text>
               <Text style={[styles.segmentCount, active && styles.segmentCountActive]}>
@@ -175,9 +247,60 @@ export default function ListsScreen() {
             </Pressable>
           );
         })}
+      </ScrollView>
+
+      <View style={styles.createRow}>
+        <TextInput
+          value={newListName}
+          onChangeText={setNewListName}
+          placeholder="New list name…"
+          placeholderTextColor={colors.textMuted}
+          style={styles.createInput}
+          maxLength={60}
+          autoCorrect={false}
+        />
+        <Pressable
+          style={[styles.createBtn, (!newListName.trim() || creating) && styles.createBtnDisabled]}
+          disabled={!newListName.trim() || creating}
+          onPress={() => void onCreateList()}
+        >
+          <Text style={styles.createBtnText}>{creating ? '…' : 'Create'}</Text>
+        </Pressable>
       </View>
 
-      <Text style={styles.listTitle}>{selected?.name ?? 'Lists'}</Text>
+      <View style={styles.titleRow}>
+        {renaming ? (
+          <View style={styles.renameRow}>
+            <TextInput
+              value={renameValue}
+              onChangeText={setRenameValue}
+              style={styles.renameInput}
+              maxLength={60}
+              autoFocus
+            />
+            <Pressable onPress={() => void saveRename()} hitSlop={8}>
+              <Text style={styles.actionLink}>Save</Text>
+            </Pressable>
+            <Pressable onPress={() => setRenaming(false)} hitSlop={8}>
+              <Text style={styles.actionMuted}>Cancel</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <Text style={styles.listTitle}>{selected?.name ?? 'Lists'}</Text>
+            {selected && !selected.isDefault && selected.kind === 'custom' ? (
+              <View style={styles.titleActions}>
+                <Pressable onPress={startRename} hitSlop={8}>
+                  <Text style={styles.actionLink}>Rename</Text>
+                </Pressable>
+                <Pressable onPress={onDeleteSelected} hitSlop={8}>
+                  <Text style={styles.actionDanger}>Delete</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </>
+        )}
+      </View>
       <Text style={styles.hint}>{meta.hint}</Text>
 
       <TextInput
@@ -295,28 +418,30 @@ const styles = StyleSheet.create({
   },
   segment: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 4,
-    gap: 4,
+    gap: 8,
+    paddingVertical: 4,
   },
   segmentBtn: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 10,
-    borderRadius: radii.sm,
+    paddingHorizontal: 12,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     gap: 2,
+    minWidth: 72,
   },
   segmentBtnActive: {
     backgroundColor: colors.accentSoft,
+    borderColor: colors.accentDim,
   },
   segmentLabel: {
     ...typography.label,
     color: colors.textSecondary,
     fontSize: 13,
+    maxWidth: 100,
   },
   segmentLabelActive: {
     color: colors.accent,
@@ -329,11 +454,80 @@ const styles = StyleSheet.create({
   segmentCountActive: {
     color: colors.accentDim,
   },
+  createRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  createInput: {
+    ...typography.body,
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    color: colors.text,
+  },
+  createBtn: {
+    backgroundColor: colors.accent,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+  },
+  createBtnDisabled: {
+    opacity: 0.5,
+  },
+  createBtnText: {
+    ...typography.label,
+    color: colors.bg,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.lg,
+    gap: spacing.md,
+  },
+  titleActions: {
+    flexDirection: 'row',
+    gap: spacing.md,
+  },
+  actionLink: {
+    ...typography.label,
+    color: colors.teal,
+  },
+  actionDanger: {
+    ...typography.label,
+    color: colors.coral,
+  },
+  actionMuted: {
+    ...typography.label,
+    color: colors.textMuted,
+  },
+  renameRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  renameInput: {
+    ...typography.body,
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 8,
+    color: colors.text,
+  },
   listTitle: {
     ...typography.title,
     color: colors.text,
     fontSize: 20,
-    marginTop: spacing.lg,
+    flex: 1,
   },
   hint: {
     ...typography.caption,

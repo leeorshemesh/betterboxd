@@ -59,6 +59,9 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
 export function resolveMediaUrl(pathOrUrl?: string | null): string | undefined {
   if (!pathOrUrl) return undefined;
   if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
-  if (pathOrUrl.startsWith('/')) return `${API_URL}${pathOrUrl}`;
+  if (pathOrUrl.startsWith('/')) {
+    // Preserve cache-busting query params on relative avatar paths.
+    return `${API_URL}${pathOrUrl}`;
+  }
   return pathOrUrl;
 }

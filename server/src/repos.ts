@@ -30,12 +30,17 @@ interface FriendshipRow {
   updated_at: string;
 }
 
+export type ListKind = 'movie' | 'show' | 'book' | 'music' | 'custom';
+
 interface ListRow {
   id: string;
   user_id: string;
   name: string;
-  kind: 'to-watch' | 'to-read' | 'to-listen' | 'custom';
+  kind: ListKind;
+  is_default: number;
 }
+
+export const MAX_CUSTOM_LISTS = 20;
 
 const USER_COLUMNS = `id, email, username, password_hash, display_name, avatar_color, avatar_initials, avatar_url, bio, is_public, created_at`;
 
@@ -144,13 +149,14 @@ export function userForViewer(row: UserRow, viewerId: string): {
 }
 
 function createDefaults(userId: string): void {
-  const lists: Array<[string, ListRow['kind']]> = [
-    ['To Watch', 'to-watch'],
-    ['To Read', 'to-read'],
-    ['To Listen', 'to-listen'],
+  const lists: Array<[string, Exclude<ListKind, 'custom'>]> = [
+    ['Movies', 'movie'],
+    ['Shows', 'show'],
+    ['Books', 'book'],
+    ['Music', 'music'],
   ];
   for (const [name, kind] of lists) {
-    run(`INSERT INTO lists (id, user_id, name, kind) VALUES (?, ?, ?, ?)`, [
+    run(`INSERT INTO lists (id, user_id, name, kind, is_default) VALUES (?, ?, ?, ?, 1)`, [
       randomUUID(),
       userId,
       name,
@@ -620,28 +626,93 @@ export interface MediaListJson {
   id: string;
   userId: string;
   name: string;
-  kind: ListRow['kind'];
+  kind: ListKind;
+  isDefault: boolean;
   mediaIds: string[];
 }
 
-export function listsFor(userId: string): MediaListJson[] {
-  return all<ListRow>(`SELECT * FROM lists WHERE user_id = ?`, [userId]).map((list) => ({
+const LIST_KIND_ORDER: ListKind[] = ['movie', 'show', 'book', 'music', 'custom'];
+
+function serializeList(list: ListRow): MediaListJson {
+  return {
     id: list.id,
     userId: list.user_id,
     name: list.name,
     kind: list.kind,
+    isDefault: Boolean(list.is_default),
     mediaIds: all<{ media_id: string }>(
       `SELECT media_id FROM list_items WHERE list_id = ? ORDER BY added_at`,
       [list.id],
     ).map((item) => item.media_id),
-  }));
+  };
 }
 
-export function addToList(userId: string, media: MediaSnapshot): { list: MediaListJson; added: boolean } {
-  const kind: ListRow['kind'] =
-    media.type === 'book' ? 'to-read' : media.type === 'music' ? 'to-listen' : 'to-watch';
-  const list = get<ListRow>(`SELECT * FROM lists WHERE user_id = ? AND kind = ?`, [userId, kind]);
+export function listsFor(userId: string): MediaListJson[] {
+  return all<ListRow>(`SELECT * FROM lists WHERE user_id = ?`, [userId])
+    .map(serializeList)
+    .sort((a, b) => {
+      const order = LIST_KIND_ORDER.indexOf(a.kind) - LIST_KIND_ORDER.indexOf(b.kind);
+      if (order !== 0) return order;
+      return a.name.localeCompare(b.name);
+    });
+}
+
+function ownedList(userId: string, listId: string): ListRow {
+  const list = get<ListRow>(`SELECT * FROM lists WHERE id = ? AND user_id = ?`, [listId, userId]);
   if (!list) throw new HttpError(404, 'List not found');
+  return list;
+}
+
+function defaultListForType(userId: string, mediaType: MediaSnapshot['type']): ListRow {
+  const list = get<ListRow>(
+    `SELECT * FROM lists WHERE user_id = ? AND kind = ? AND is_default = 1`,
+    [userId, mediaType],
+  );
+  if (!list) throw new HttpError(404, 'List not found');
+  return list;
+}
+
+export function createCustomList(userId: string, name: string): MediaListJson {
+  const customCount = get<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM lists WHERE user_id = ? AND kind = 'custom'`,
+    [userId],
+  )?.count ?? 0;
+  if (customCount >= MAX_CUSTOM_LISTS) {
+    throw new HttpError(400, `You can create up to ${MAX_CUSTOM_LISTS} custom lists`);
+  }
+  const id = randomUUID();
+  run(`INSERT INTO lists (id, user_id, name, kind, is_default) VALUES (?, ?, ?, 'custom', 0)`, [
+    id,
+    userId,
+    name,
+  ]);
+  return serializeList(ownedList(userId, id));
+}
+
+export function renameList(userId: string, listId: string, name: string): MediaListJson {
+  const list = ownedList(userId, listId);
+  if (list.is_default || list.kind !== 'custom') {
+    throw new HttpError(400, 'Only custom lists can be renamed');
+  }
+  run(`UPDATE lists SET name = ? WHERE id = ? AND user_id = ?`, [name, listId, userId]);
+  return serializeList(ownedList(userId, listId));
+}
+
+export function deleteList(userId: string, listId: string): MediaListJson[] {
+  const list = ownedList(userId, listId);
+  if (list.is_default || list.kind !== 'custom') {
+    throw new HttpError(400, 'Default lists cannot be deleted');
+  }
+  run(`DELETE FROM lists WHERE id = ? AND user_id = ?`, [listId, userId]);
+  return listsFor(userId);
+}
+
+export function addToList(
+  userId: string,
+  media: MediaSnapshot,
+  listId?: string,
+): { list: MediaListJson; added: boolean } {
+  const list = listId ? ownedList(userId, listId) : defaultListForType(userId, media.type);
   const existing = get(`SELECT 1 AS ok FROM list_items WHERE list_id = ? AND media_id = ?`, [
     list.id,
     media.id,
@@ -653,16 +724,20 @@ export function addToList(userId: string, media: MediaSnapshot): { list: MediaLi
       nowIso(),
     ]);
   }
-  const serialized = listsFor(userId).find((item) => item.id === list.id);
-  if (!serialized) throw new HttpError(500, 'Could not update list');
-  return { list: serialized, added: !existing };
+  return { list: serializeList(ownedList(userId, list.id)), added: !existing };
 }
 
-export function removeFromList(userId: string, mediaId: string): void {
-  run(
-    `DELETE FROM list_items WHERE media_id = ? AND list_id IN (SELECT id FROM lists WHERE user_id = ?)`,
-    [mediaId, userId],
-  );
+export function removeFromList(userId: string, mediaId: string, listId?: string): MediaListJson[] {
+  if (listId) {
+    ownedList(userId, listId);
+    run(`DELETE FROM list_items WHERE list_id = ? AND media_id = ?`, [listId, mediaId]);
+  } else {
+    run(
+      `DELETE FROM list_items WHERE media_id = ? AND list_id IN (SELECT id FROM lists WHERE user_id = ?)`,
+      [mediaId, userId],
+    );
+  }
+  return listsFor(userId);
 }
 
 type TopFivePayload = {

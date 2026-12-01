@@ -12,6 +12,7 @@ import { Link, type Href } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { AvatarPicker } from '@/components/AvatarPicker';
+import { PendingBadge } from '@/components/PendingBadge';
 import { TimelineRow } from '@/components/TimelineRow';
 import { TopFive } from '@/components/TopFive';
 import { TopFiveEditor } from '@/components/TopFiveEditor';
@@ -25,6 +26,7 @@ export default function ProfileScreen() {
   const {
     currentUser,
     friends,
+    incomingRequests,
     diary,
     lists,
     topFive,
@@ -34,6 +36,7 @@ export default function ProfileScreen() {
     getUserComments,
   } = useAppState();
   const [editingTopFive, setEditingTopFive] = useState(false);
+  const pendingCount = incomingRequests.length;
 
   const myComments = getUserComments(currentUser.id);
   const reviewCount = diary.filter((entry) => entry.reviewId).length;
@@ -68,8 +71,11 @@ export default function ProfileScreen() {
           {currentUser.bio ? <Text style={styles.bio}>{currentUser.bio}</Text> : null}
           <View style={styles.stats}>
             <Link href="/friends" asChild>
-              <Pressable style={styles.stat}>
-                <Text style={styles.statNum}>{friends.length}</Text>
+              <Pressable style={styles.stat} accessibilityLabel="Friends">
+                <View style={styles.statNumWrap}>
+                  <Text style={styles.statNum}>{friends.length}</Text>
+                  <PendingBadge count={pendingCount} />
+                </View>
                 <Text style={styles.statLabel}>Friends</Text>
               </Pressable>
             </Link>
@@ -208,6 +214,11 @@ const styles = StyleSheet.create({
   },
   stat: {
     alignItems: 'flex-start',
+  },
+  statNumWrap: {
+    position: 'relative',
+    alignSelf: 'flex-start',
+    paddingRight: 8,
   },
   statNum: {
     ...typography.headline,
