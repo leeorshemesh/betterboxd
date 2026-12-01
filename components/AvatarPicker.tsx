@@ -5,12 +5,14 @@ import * as ImagePicker from 'expo-image-picker';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Avatar } from '@/components/Avatar';
+import { AvatarCropModal } from '@/components/AvatarCropModal';
 import { colors, radii, spacing, typography } from '@/constants/theme';
 import { useAppState } from '@/context/AppState';
+import { resolveMediaUrl } from '@/services/api';
 
 export type AvatarEditState =
   | { status: 'saved' }
-  | { status: 'pending'; previewUri: string; form: FormData }
+  | { status: 'pending'; previewUri: string; form: FormData; sourceUri: string }
   | { status: 'cleared' };
 
 interface AvatarPickerProps {
@@ -21,9 +23,28 @@ interface AvatarPickerProps {
   onEditStateChange: (state: AvatarEditState) => void;
 }
 
+async function formFromCroppedUri(uri: string): Promise<{ form: FormData; previewUri: string }> {
+  const form = new FormData();
+  const filename = 'avatar.jpg';
+
+  if (Platform.OS === 'web') {
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    form.append('file', new File([blob], filename, { type: 'image/jpeg' }));
+    return { form, previewUri: uri };
+  }
+
+  form.append('file', {
+    uri,
+    name: filename,
+    type: 'image/jpeg',
+  } as unknown as Blob);
+  return { form, previewUri: uri };
+}
+
 /**
  * Profile photo editor for Settings.
- * Changes stay local until the parent saves (web opens the picker from a direct press).
+ * Pick → center/crop → draft. Edit reopens the cropper on the same source.
  */
 export function AvatarPicker({
   size = 72,
@@ -35,6 +56,12 @@ export function AvatarPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [cropUri, setCropUri] = useState<string | null>(null);
+
+  const openCropper = (uri: string) => {
+    setSheetOpen(false);
+    setCropUri(uri);
+  };
 
   const pickPhoto = async (fromCamera: boolean) => {
     setError(null);
@@ -50,65 +77,74 @@ export function AvatarPicker({
       }
     }
 
+    // Cropping is handled in-app so users can center the photo on every platform.
     const result = fromCamera
       ? await ImagePicker.launchCameraAsync({
           mediaTypes: ['images'],
-          allowsEditing: true,
-          aspect: [1, 1],
-          quality: 0.9,
+          allowsEditing: false,
+          quality: 1,
         })
       : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          allowsEditing: true,
-          aspect: [1, 1],
-          quality: 0.9,
+          allowsEditing: false,
+          quality: 1,
         });
 
     if (result.canceled || !result.assets[0]) return;
 
-    setBusy(true);
-    try {
-      const asset = result.assets[0];
-      const form = new FormData();
-      const filename = 'avatar.jpg';
-      let previewUri = asset.uri;
-
-      if (Platform.OS === 'web') {
-        const pickerFile = (asset as ImagePicker.ImagePickerAsset & { file?: File }).file;
-        if (pickerFile) {
-          form.append('file', pickerFile);
-          previewUri = URL.createObjectURL(pickerFile);
-        } else {
-          const manipulated = await ImageManipulator.manipulateAsync(
-            asset.uri,
-            [{ resize: { width: 512, height: 512 } }],
-            { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG },
-          );
-          const response = await fetch(manipulated.uri);
-          const blob = await response.blob();
-          form.append('file', new File([blob], filename, { type: 'image/jpeg' }));
-          previewUri = manipulated.uri;
-        }
-      } else {
-        const manipulated = await ImageManipulator.manipulateAsync(
-          asset.uri,
-          [{ resize: { width: 512, height: 512 } }],
-          { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG },
-        );
-        form.append('file', {
-          uri: manipulated.uri,
-          name: filename,
-          type: 'image/jpeg',
-        } as unknown as Blob);
-        previewUri = manipulated.uri;
+    const asset = result.assets[0];
+    let sourceUri = asset.uri;
+    if (Platform.OS === 'web') {
+      const pickerFile = (asset as ImagePicker.ImagePickerAsset & { file?: File }).file;
+      if (pickerFile) {
+        sourceUri = URL.createObjectURL(pickerFile);
       }
+    }
+    openCropper(sourceUri);
+  };
 
-      onEditStateChange({ status: 'pending', previewUri, form });
+  const applyCrop = async (crop: {
+    originX: number;
+    originY: number;
+    width: number;
+    height: number;
+  }) => {
+    if (!cropUri) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const manipulated = await ImageManipulator.manipulateAsync(
+        cropUri,
+        [{ crop }, { resize: { width: 512, height: 512 } }],
+        { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG },
+      );
+      const { form, previewUri } = await formFromCroppedUri(manipulated.uri);
+      onEditStateChange({
+        status: 'pending',
+        previewUri,
+        form,
+        sourceUri: cropUri,
+      });
+      setCropUri(null);
     } catch {
-      setError('Could not prepare photo');
+      setError('Could not crop photo');
     } finally {
       setBusy(false);
     }
+  };
+
+  const onEditPosition = () => {
+    setError(null);
+    if (editState.status === 'pending') {
+      openCropper(editState.sourceUri);
+      return;
+    }
+    const existing = resolveMediaUrl(currentUser.avatarUrl);
+    if (existing) {
+      openCropper(existing);
+      return;
+    }
+    void pickPhoto(false);
   };
 
   const onRemove = () => {
@@ -130,6 +166,10 @@ export function AvatarPicker({
     editState.status === 'pending' ||
     (editState.status === 'saved' && Boolean(currentUser.avatarUrl));
 
+  const canEditPosition =
+    editState.status === 'pending' ||
+    (editState.status === 'saved' && Boolean(currentUser.avatarUrl));
+
   return (
     <View style={styles.wrap}>
       <Pressable
@@ -145,10 +185,7 @@ export function AvatarPicker({
             accessibilityIgnoresInvertColors
           />
         ) : editState.status === 'cleared' ? (
-          <Avatar
-            user={{ ...currentUser, avatarUrl: null }}
-            size={size}
-          />
+          <Avatar user={{ ...currentUser, avatarUrl: null }} size={size} />
         ) : (
           <Avatar user={currentUser} size={size} />
         )}
@@ -158,7 +195,7 @@ export function AvatarPicker({
       </Pressable>
       {showHint ? (
         <Text style={styles.hint}>
-          {busy ? 'Preparing…' : 'Tap to change photo — save profile to apply'}
+          {busy ? 'Working…' : 'Tap to change or edit — save profile to apply'}
         </Text>
       ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -173,7 +210,7 @@ export function AvatarPicker({
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Profile photo</Text>
             <Text style={styles.sheetBody}>
-              Changes apply when you save your profile.
+              Drag to center after you pick a photo. Changes apply when you save your profile.
             </Text>
             {Platform.OS !== 'web' ? (
               <Pressable
@@ -191,6 +228,11 @@ export function AvatarPicker({
             >
               <Text style={styles.sheetBtnText}>Choose photo</Text>
             </Pressable>
+            {canEditPosition ? (
+              <Pressable style={styles.sheetBtn} onPress={onEditPosition} disabled={busy}>
+                <Text style={styles.sheetBtnText}>Edit position</Text>
+              </Pressable>
+            ) : null}
             {hasPhoto ? (
               <Pressable style={styles.sheetBtn} onPress={onRemove} disabled={busy}>
                 <Text style={[styles.sheetBtnText, styles.destructive]}>Remove photo</Text>
@@ -202,6 +244,14 @@ export function AvatarPicker({
           </View>
         </Pressable>
       </Modal>
+
+      <AvatarCropModal
+        visible={Boolean(cropUri)}
+        uri={cropUri ?? ''}
+        busy={busy}
+        onCancel={() => setCropUri(null)}
+        onConfirm={(crop) => void applyCrop(crop)}
+      />
     </View>
   );
 }
