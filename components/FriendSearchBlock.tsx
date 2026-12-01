@@ -69,7 +69,10 @@ export function FriendSearchBlock({
           onChangeText={setQuery}
           autoCapitalize="none"
           autoCorrect={false}
-          placeholder="Username"
+          autoComplete="off"
+          textContentType="none"
+          importantForAutofill="no"
+          placeholder="Search a username"
           placeholderTextColor={colors.textMuted}
           style={styles.input}
           onSubmitEditing={() => void onSearch()}

@@ -72,8 +72,10 @@ export default function SignInScreen() {
             <TextInput
               value={displayName}
               onChangeText={setDisplayName}
-              placeholder="Leeor"
+              placeholder="John Smith"
               placeholderTextColor={colors.textMuted}
+              autoComplete="name"
+              textContentType="name"
               style={styles.input}
             />
             <Text style={styles.label}>Username</Text>
@@ -82,8 +84,10 @@ export default function SignInScreen() {
               onChangeText={setUsername}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="leeor"
+              placeholder="johnsmith"
               placeholderTextColor={colors.textMuted}
+              autoComplete="username"
+              textContentType="username"
               style={styles.input}
             />
           </>
